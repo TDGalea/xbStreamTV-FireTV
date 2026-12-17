@@ -1,5 +1,9 @@
-# Build the webOS .ipk. On a version tag (v1.2.3) attach it to a GitHub release (created as a
-# draft, so its notes can be written before publishing); on manual runs keep it as an artifact.
+# Build the Fire TV APK. On a version tag (v1.2.3) attach it to a GitHub release (created as a draft,
+# so its notes can be written before publishing); on manual runs keep it as an artifact.
+# Release signing needs two repository secrets:
+#   APK_KEYSTORE_BASE64  the release keystore, base64-encoded
+#   APK_KEYSTORE_PASS    its password (store and key share it)
+# Without them (e.g. on a fork) the APK is signed with a throwaway debug key.
 name: Build
 
 on:
@@ -11,12 +15,10 @@ permissions:
   contents: write
 
 env:
-  TOOLCHAIN_URL: https://github.com/openlgtv/buildroot-nc4/releases/download/2026.11-webos/arm-webos-linux-gnueabi_sdk-buildroot-x86_64.tar.gz
-  TOOLCHAIN_SHA256: 6037927d651a0ee7721337af5ee23f015cde5cfac298cd457db9d5f3df6c56f6
-  WEBOS_TOOLCHAIN: ${{ github.workspace }}/../toolchain/arm-webos-linux-gnueabi_sdk-buildroot
+  NDK_VERSION: 27.3.13750724
 
 jobs:
-  ipk:
+  apk:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -24,46 +26,49 @@ jobs:
       - name: Version
         id: version
         run: |
-          if [[ $GITHUB_REF == refs/tags/v* ]]; then v=${GITHUB_REF#refs/tags/v}; else v=0.0.0-dev; fi
+          if [[ $GITHUB_REF == refs/tags/v* ]]; then v=${GITHUB_REF#refs/tags/v}; else v=$(cat android/VERSION); fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Tools
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake
-
-      - name: webOS toolchain (openlgtv/buildroot-nc4)
         run: |
-          mkdir -p ../toolchain && cd ../toolchain
-          curl -sSLf -o sdk.tar.gz "$TOOLCHAIN_URL"
-          echo "$TOOLCHAIN_SHA256  sdk.tar.gz" | sha256sum -c -
-          tar xzf sdk.tar.gz && rm sdk.tar.gz
-          arm-webos-linux-gnueabi_sdk-buildroot/relocate-sdk.sh
+          sudo apt-get update -qq && sudo apt-get install -y -qq ninja-build cmake zip
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$NDK_VERSION" "build-tools;35.0.1" "platforms;android-35" >/dev/null
+          echo "ANDROID_NDK=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
 
       - name: Dependencies
         run: |
           tools/fetch-deps.sh
-          tools/build-deps.sh webos
+          tools/build-android-deps.sh
+
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.APK_KEYSTORE_BASE64 }}
+          PASS: ${{ secrets.APK_KEYSTORE_PASS }}
+        run: |
+          if [[ -n $KEYSTORE ]]; then
+            echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "APK_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+            echo "APK_KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No release key in secrets; the APK is debug-signed"
+          fi
 
       - name: Build
         run: |
-          cmake -S tv -B build/tv-webos -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_TOOLCHAIN_FILE="$WEBOS_TOOLCHAIN/share/buildroot/toolchainfile.cmake"
-          cmake --build build/tv-webos --target xbstreamtv
-          tools/stage-app.sh "${{ steps.version.outputs.version }}" xbstreamtv
-          tools/make-ipk.sh build/stage build
-          tools/make-manifest.sh build/*.ipk build
-          ls -l build/*.ipk build/*.manifest.json
+          tools/build-apk.sh "${{ steps.version.outputs.version }}"
+          rm -f "$RUNNER_TEMP/release.jks"
+          ls -l build/*.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ipk
-          path: |
-            build/*.ipk
-            build/*.manifest.json
+          name: apk
+          path: build/*.apk
 
       - name: Draft release
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" build/*.ipk build/*.manifest.json --draft --title "xbStreamTV $GITHUB_REF_NAME" \
-            --notes "See the README for installation. Release notes to follow."
+          gh release create "$GITHUB_REF_NAME" build/*.apk --draft --title "$GITHUB_REF_NAME" \
+            --notes "Fire TV build $GITHUB_REF_NAME. Install with: adb install -r <file>.apk"

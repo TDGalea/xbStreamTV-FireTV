@@ -1,9 +1,14 @@
-// Tiny thread-safe logger to stderr (redirected to a file when running as a webOS app).
+// Tiny thread-safe logger to stderr (redirected to a file when running as a webOS app), or to logcat
+// on Android (tag xbstreamtv).
 #pragma once
 
 #include <cstdio>
 #include <ctime>
 #include <mutex>
+
+#ifdef __ANDROID__
+#include <android/log.h>
+#endif
 
 namespace xs {
 
@@ -19,6 +24,17 @@ inline bool &log_debug_enabled() {
 
 template <typename... Args>
 void log_line(char level, const char *tag, const char *fmt, Args... args) {
+#ifdef __ANDROID__
+    char msg[1024];
+    if constexpr (sizeof...(args) == 0) snprintf(msg, sizeof msg, "%-8s %s", tag, fmt);
+    else {
+        int n = snprintf(msg, sizeof msg, "%-8s ", tag);
+        snprintf(msg + n, sizeof msg - n, fmt, args...);
+    }
+    // Debug lines go out at info level: Fire OS drops debug-level lines from release apps.
+    int prio = level == 'E' ? ANDROID_LOG_ERROR : level == 'W' ? ANDROID_LOG_WARN : ANDROID_LOG_INFO;
+    __android_log_write(prio, "xbstreamtv", msg);
+#else
     timespec ts;
     clock_gettime(CLOCK_REALTIME, &ts);
     tm t;
@@ -29,6 +45,7 @@ void log_line(char level, const char *tag, const char *fmt, Args... args) {
     if constexpr (sizeof...(args) == 0) fputs(fmt, stderr);
     else fprintf(stderr, fmt, args...);
     fputc('\n', stderr);
+#endif
 }
 
 }  // namespace xs

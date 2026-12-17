@@ -425,15 +425,19 @@ void Stream::queue_frame_metadata(uint32_t rtp_ts) {
     input_->send(b);
 }
 
-void Stream::send_gamepad(uint16_t buttons) {
+void Stream::send_gamepad(const GamepadState &g) {
     if (!input_ || !input_->isOpen() || !handshake_done_) return;
-    if (buttons) idle_kick_at_ms_ = 0;  // input answers the idle warning
+    if (g.buttons) idle_kick_at_ms_ = 0;  // input answers the idle warning
     // Gamepad report (type 2): u8 count, then per pad: u8 index, u16 buttons, 4 x i16 sticks,
     // 2 x u16 triggers, u32 physicality, u32 virtual physicality.
     rtc::binary b = input_header(2, 14 + 1 + 23);
     b[14] = std::byte{1};
     b[15] = std::byte{0};
-    memcpy(b.data() + 16, &buttons, 2);  // sticks and triggers stay zero
+    const int16_t sticks[4] = {g.left_x, g.left_y, g.right_x, g.right_y};
+    const uint16_t triggers[2] = {g.left_trigger, g.right_trigger};
+    memcpy(b.data() + 16, &g.buttons, 2);
+    memcpy(b.data() + 18, sticks, 8);
+    memcpy(b.data() + 26, triggers, 4);
     uint32_t one = 1;
     memcpy(b.data() + 30, &one, 4);
     memcpy(b.data() + 34, &one, 4);

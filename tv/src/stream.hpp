@@ -46,6 +46,13 @@ constexpr uint16_t kNexus = 2, kMenu = 4, kView = 8, kA = 16, kB = 32, kX = 64, 
                    kLeft = 1024, kRight = 2048, kLB = 4096, kRB = 8192, kLS = 16384, kRS = 32768;
 }
 
+// One gamepad report: buttons (pad::k*), sticks (up and right positive), triggers 0..65535.
+struct GamepadState {
+    uint16_t buttons = 0;
+    int16_t left_x = 0, left_y = 0, right_x = 0, right_y = 0;
+    uint16_t left_trigger = 0, right_trigger = 0;
+};
+
 struct StreamOptions {
     std::string os_name = "windows";  // device type reported to the console (affects resolution)
     unsigned max_kbps = 0;            // video bitrate cap sent as REMB; 0 = no cap
@@ -86,8 +93,8 @@ public:
     bool running() const { return running_ && !ended_; }
     void request_keyframe();
 
-    // Virtual gamepad 0 (the TV remote): sends a gamepad report with these buttons held.
-    void send_gamepad(uint16_t buttons);
+    // Gamepad 0 (the remote and any controllers): sends a gamepad report with this state.
+    void send_gamepad(const GamepadState &g);
     const StreamStats &stats() const { return stats_; }
     // Video packet-loss recovery counters (null until connected).
     const RecoveryStats *recovery_stats() const { return recovery_ ? &recovery_->stats() : nullptr; }

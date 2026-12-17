@@ -114,7 +114,7 @@ private:
 
 Ui::Ui(SDL_Renderer *renderer, const std::vector<std::string> &font_dirs) : ren_(renderer) {
     SDL_SetRenderDrawBlendMode(ren_, SDL_BLENDMODE_BLEND);
-    // LG's UI font where available (the TV), with fallbacks.
+    // The system's own UI font where available (LG Display on the TV, Amazon Ember on Fire TV), with fallbacks.
     auto load = [&](std::initializer_list<const char *> names) -> std::unique_ptr<Font> {
         for (const auto &dir : font_dirs)
             for (const char *n : names) {
@@ -127,10 +127,12 @@ Ui::Ui(SDL_Renderer *renderer, const std::vector<std::string> &font_dirs) : ren_
             }
         return nullptr;
     };
-    regular_ = load({"LG_Display-Regular.ttf", "DroidSans.ttf", "DejaVuSans.ttf"});
+    regular_ = load({"LG_Display-Regular.ttf", "Amazon-Ember-Regular.ttf", "Roboto-Regular.ttf", "DroidSans.ttf",
+                     "DejaVuSans.ttf"});
     if (!regular_) throw std::runtime_error("no usable font found");
-    light_ = load({"LG_Display-Light.ttf"});
-    bold_ = load({"MuseoSans-Bold.ttf", "DroidSans-Bold.ttf", "DejaVuSans-Bold.ttf"});
+    light_ = load({"LG_Display-Light.ttf", "Amazon-Ember-Light.ttf", "Roboto-Light.ttf"});
+    bold_ = load({"MuseoSans-Bold.ttf", "Amazon-Ember-Bold.ttf", "Roboto-Bold.ttf", "DroidSans-Bold.ttf",
+                  "DejaVuSans-Bold.ttf"});
 }
 
 Ui::~Ui() {
